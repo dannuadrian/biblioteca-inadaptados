@@ -1,7 +1,7 @@
 """esquema de la biblioteca
 
 Revision ID: 735206a231af
-Revises: 9f9079a4a478
+Revises:
 Create Date: 2026-11-24 20:22:45.195483
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '735206a231af'
-down_revision: Union[str, Sequence[str], None] = '9f9079a4a478'
+down_revision: Union[str, Sequence[str], None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

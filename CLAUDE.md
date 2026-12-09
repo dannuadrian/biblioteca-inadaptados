@@ -4,50 +4,50 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-"Biblioteca Inadaptados": a library-management coursework project. It is a SQLAlchemy 2.x ORM over PostgreSQL, exposed through a FastAPI app, with the schema managed by Alembic. Identifiers, comments, error messages and API text are in **Spanish**; keep new code in Spanish (`contraseña`, `sesion`, `buscar_libro`, …). This folder is its own git repo (branch `master`). pytest is installed in `../.venv`, but there are no tests yet. There is no linter.
+"Biblioteca Inadaptados": a library-management coursework project. It is a SQLAlchemy 2.x ORM over PostgreSQL, exposed through a FastAPI app, with the schema managed by Alembic. Identifiers, comments, error messages and API text are in **Spanish**; keep new code in Spanish (`contraseña`, `sesion`, `buscar_libro`, …). This folder is its own git repo (branch `master`). Code lives in `backend/`; `docs/` is for documentation (`docs/contrato-api.md` is the API contract for the front: every endpoint, a real JSON example and each exact error `detail`; update it whenever a route, schema or error message changes) and `README.md` is the user-facing setup guide. Tests live in `backend/tests/` (pytest + FastAPI `TestClient`). There is no linter.
 
 ## Commands
 
-Run everything from this folder, because the modules import each other directly (`from basedatos import …`), not as a package. The virtualenv is the shared one at `../.venv` (Windows / PowerShell):
+The usual entry point is `python iniciar.py` from the repo root: it creates `backend/.env` from `.env.example` on first run (with a random `CLAVE_SECRETA`, then stops so the user edits it), creates the dev DB if missing, runs `alembic upgrade head`, seeds if empty, and serves the API on http://127.0.0.1:8000 (Ctrl+C stops it). `python iniciar.py --desde-cero` drops and recreates the dev DB after asking for `si`.
+
+Otherwise run everything from `backend/`. The API code is the package `backend/app/`, and every import is absolute from `backend/` (`from app.basedatos import …`); `semilla.py`, `tests/` and `alembic/env.py` import it the same way. The virtualenv is the shared one at `Clases/.venv`, one level above the repo root (Windows / PowerShell):
 
 ```powershell
-..\.venv\Scripts\Activate.ps1
-uvicorn api:app --reload                          # API; interactive docs at http://127.0.0.1:8000/docs
+cd backend
+..\..\.venv\Scripts\Activate.ps1
+uvicorn app.api:app --reload                      # API; interactive docs at http://127.0.0.1:8000/docs
 alembic revision --autogenerate -m "descripcion"  # after changing modelos.py
 alembic upgrade head
-python main.py                                    # console demo that seeds data through Catalogo
+python semilla.py                                 # seeds books + Ximena (skips if books exist), prints a summary
 python -m pytest                                  # all tests
-python -m pytest test_archivo.py::test_nombre     # a single test
+python -m pytest tests/test_api.py::test_nombre   # a single test
+pip freeze > requirements.txt                     # after installing a package: requirements.txt pins exact venv versions
 ```
 
-This needs PostgreSQL on `localhost:5432`. `basedatos.crear_base_si_no_existe()` can create the `biblioteca` database if it is missing. Configuration comes from `.env` in this folder, loaded with `python-dotenv` by `basedatos.py` and `seguridad.py`; `.env.example` lists the variables (`URL_BASE_DE_DATOS`, `CLAVE_SECRETA`, `CONTRASENA_BIBLIOTECARIA`). A missing variable fails at import with `KeyError`. Because `api.py` imports `seguridad`, importing the app (including from tests) needs both `URL_BASE_DE_DATOS` and `CLAVE_SECRETA`. `CONTRASENA_BIBLIOTECARIA` is not read by any code yet.
+`alembic.ini` sets `prepend_sys_path = %(here)s`, so `alembic -c backend/alembic.ini …` also works from the repo root.
 
-`main.py` is not re-runnable on a populated database: `Autor.nombre` and `Editorial.nombre` are unique, so a second run raises `IntegrityError`.
+This needs PostgreSQL with a user allowed to create databases. **All configuration goes through `app/config.py`**: `Configuracion(BaseSettings)` (pydantic-settings) reads `backend/.env`, and the module-level `configuracion` instance is what code imports. Never read `os.environ` or hardcode a URL, key, email or password anywhere, including `semilla.py`, `alembic/env.py` and tests. Fields are snake_case (`url_base_de_datos`, `url_base_de_pruebas`, `clave_secreta`, `minutos_vigencia`, `correo_bibliotecaria`, `contrasena_bibliotecaria`) and match the uppercase `.env` names case-insensitively; a real environment variable overrides `.env`. A missing variable raises `ValidationError` at import of `app.config`. When adding a variable, add it to `Configuracion`, to `backend/.env.example` and to the README table. The form login needs `python-multipart`.
 
-Migration chain: `9f9079a4a478` → `735206a231af` → `f97315d5155f` (head, adds `bibliotecarios`).
+Migration chain: `735206a231af` (root, base tables) → `f97315d5155f` (head, adds `bibliotecarios`).
+
+**Tests use their own database.** At import, `tests/conftest.py` sets `configuracion.url_base_de_datos = configuracion.url_base_de_pruebas` *before* anything imports `app.basedatos` (whose `motor` is built at import), so the API, the seed and `alembic/env.py` all hit the test DB. It aborts if both URLs point to the same database. Once per session it creates the test DB if missing, runs `alembic upgrade head`, `TRUNCATE … RESTART IDENTITY` on every table, then seeds with `semilla.sembrar`, so ids are deterministic and tests can run while the API is up. Tests share one session-scoped DB, so they must not depend on running order beyond what the seed guarantees (3 books, Ximena). `backend/pytest.ini` sets `pythonpath = .` so tests can import `app` and `semilla`; run pytest from `backend/`.
 
 ## Architecture
 
-- `basedatos.py` holds all database configuration: `URL_BASE_DE_DATOS`, the engine `motor`, the `Sesion` factory, `Base(DeclarativeBase)`, and `obtener_sesion()`, a generator that FastAPI routes receive through `Depends(obtener_sesion)`.
+The modules below are in `backend/app/` unless a path says otherwise.
+
+- `basedatos.py` holds the engine `motor` (built from `configuracion.url_base_de_datos`), `crear_base_si_no_existe(url)` and `motor_de_administracion(url)` (connects to the server's `postgres` DB to create or drop databases; used by `iniciar.py` and `conftest.py`), the `Sesion` factory, `Base(DeclarativeBase)`, and `obtener_sesion()`, a generator that FastAPI routes receive through `Depends(obtener_sesion)`.
 - `modelos.py` has the ORM models `Autor`, `Editorial`, `Libro`, `Usuario`, `Prestamo` and `Bibliotecario`. `Libro` belongs to one `Autor` and one `Editorial` (the `back_populates` relationships are ordered by id). `Prestamo` links `Usuario` and `Libro`. The many-to-many lists `Usuario.libros` and `Libro.usuarios` go through it with `viewonly=True`, so a loan is created by adding a `Prestamo`, never by appending to those lists.
 - `catalogo.py` contains `Catalogo(sesion)`, the domain service for `Libro` (add, list, find, count). It raises `LibroNoEncontradoError` from `excepciones.py` and knows nothing about HTTP.
 - `esquemas.py` has the Pydantic v2 models. `LibroLeer` (`from_attributes=True`) is the response shape. `LibroCrear` validates input (non-blank name, ids ≥ 1), and `LibroActualizar` reuses it as is. `Token` is the login response.
-- `api.py` is the HTTP layer. Its helpers turn domain errors into `HTTPException`: `buscar_libro` maps `LibroNoEncontradoError` to 404, and `revisar_referencias` returns 400 when the author or publisher does not exist. Deleting a book that has loans returns 409. Writes call `sesion.commit()` in the endpoint, or in `Catalogo` for inserts. `GET /libros` queries directly instead of using `Catalogo.listar_libros`.
-- `seguridad.py` handles authentication: bcrypt hashing, JWT creation and decoding (`python-jose`, HS256, 30-minute expiry), and the `bibliotecario_actual` dependency built on `OAuth2PasswordBearer(tokenUrl="login")`. `POST /login` checks the `Bibliotecario.correo` and `contraseña_hash` columns. No route requires `bibliotecario_actual` yet. An older API-key check is still in `api.py`, commented out.
-- In `alembic/`, `env.py` imports `URL_BASE_DE_DATOS` and `Base` from `basedatos`, and imports `modelos` so that the tables are registered in `Base.metadata`. That overrides the placeholder `sqlalchemy.url` in `alembic.ini`. Any new model must live in, or be imported by, `modelos.py`, or autogenerate will not see it.
-- `crear_tablas.py` is the earlier drop-and-recreate script, now commented out. Alembic replaced it, so do not reintroduce `create_all`.
-- `huella.py` is a scratch demo of bcrypt.
+- `api.py` is the HTTP layer. The front (`app/web/`: `index.html`, `app.js`, `estilos.css`, no build) is served at `/` by a `StaticFiles` mount declared after every API route, so the API paths keep answering JSON; the health check is `GET /salud`. `GET /autores` and `GET /editoriales` are open, unpaginated lists ordered by id. Writes (POST, PUT, DELETE `/libros`) require a JWT through `Depends(bibliotecario_actual)`; reads stay open. `GET /libros` pages with `skip` (≥ 0) and `limit` (1–100, default 10), ordered by id, applying `autor_id` before the cut. Its helpers turn domain errors into `HTTPException`: `buscar_libro` maps `LibroNoEncontradoError` to 404, and `revisar_referencias` returns 400 when the author or publisher does not exist. Deleting a book that has loans returns 409. Writes call `sesion.commit()` in the endpoint, or in `Catalogo` for inserts. `GET /libros` queries directly instead of using `Catalogo.listar_libros`, which returns dicts via `Libro.mostrar()`.
+- `seguridad.py` handles authentication: bcrypt hashing, JWT creation and decoding (`python-jose`, HS256, expiry from `MINUTOS_VIGENCIA`), and the `bibliotecario_actual` dependency built on `OAuth2PasswordBearer(tokenUrl="login")`. `POST /login` (form fields `username`/`password`) checks the `Bibliotecario.correo` and `contraseña_hash` columns.
+- In `backend/alembic/`, `env.py` takes the URL from `configuracion` (escaping `%` for the `.ini` parser), `Base` from `app.basedatos`, and imports `app.modelos` so that the tables are registered in `Base.metadata`. That overrides the placeholder `sqlalchemy.url` in `alembic.ini`. Any new model must live in, or be imported by, `modelos.py`, or autogenerate will not see it.
+- `backend/semilla.py` exposes `sembrar(sesion)`, idempotent: it does nothing if any book exists. Keep seeding there so tests and the console share it.
 
 ## Known in-progress bugs
 
-Fix these when touching these files:
-
-- In `seguridad.crear_token`, the parameter is named `correr` but the body uses `correo` (so `POST /login` raises `NameError` after a correct password). The payload key is `"ext"` and should be `"exp"`.
-- `seguridad.hashear` calls `.decode()` on `gensalt()` instead of on the result of `hashpw()`, so it does not return a `str`.
-- `seguridad.bibliotecario_actual` uses `.first` without `()`.
-- `Catalogo.listar_libros` has `return` inside the `for` loop, so it returns after the first book.
-- `LibroCrear.nombre` allows `max_length=2000`, but the column is `String(200)`; long names pass validation and then fail in PostgreSQL.
-- `__pycache__/` files were committed before `.gitignore` covered them; they are still tracked (`git rm -r --cached` them).
+- `Bibliotecario.correo` is not unique, so login takes the first match. Fixing it needs a new migration.
 
 ## Reglas del proyecto
 

@@ -1,5 +1,5 @@
-from modelos import Libro
-from excepciones import LibroNoEncontradoError
+from app.modelos import Libro
+from app.excepciones import LibroNoEncontradoError
 
 
 class Catalogo:
@@ -16,7 +16,7 @@ class Catalogo:
         libros_list = []
         for libro in self._sesion.query(Libro).order_by(Libro.id).all():
             libros_list.append(libro.mostrar())
-            return libros_list
+        return libros_list
 
     def buscar(self, libro_id):
         libro = self._sesion.get(Libro, libro_id)
