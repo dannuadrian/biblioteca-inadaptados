@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -29,6 +30,16 @@ class UsuarioLeer(BaseModel):
   nombre: str
   edad: int
   direccion: str
+
+class PrestamoCrear(BaseModel):
+  usuario_id: Llave
+  libro_id: Llave
+
+class PrestamoLeer(PrestamoCrear):
+  id: int
+  fecha_inicio: date
+  fecha_entrega: date
+  fecha_devolucion: date | None
 
 class ResumenLeer(BaseModel):
   cuantos: int

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from fastapi.security import OAuth2PasswordRequestForm
@@ -7,13 +7,15 @@ from sqlalchemy.orm import Session
 from basedatos import obtener_sesion
 from catalogo import Catalogo
 from cliente_ia import ErrorDelProveedorIA, resumir
-from esquemas import (AutorCrear, AutorLeer, LibroCrear, LibroLeer, ResumenLeer, Token, UsuarioCrear, UsuarioLeer)
+from esquemas import (AutorCrear, AutorLeer, LibroCrear, LibroLeer, PrestamoCrear, PrestamoLeer,
+  ResumenLeer, Token, UsuarioCrear, UsuarioLeer)
 from excepciones import LibroNoEncontradoError
-from modelos import Autor, Bibliotecario, Editorial, Prestamo, Usuario
+from modelos import Autor, Bibliotecario, Editorial, Libro, Prestamo, Usuario
 from seguridad import bibliotecario_actual, crear_token, verificar_contrasena
 
 app = FastAPI(title="Biblioteca Inadaptados", version="9")
 candado = [Depends(bibliotecario_actual)]
+DIAS_DE_PRESTAMO = 14
 Id = Annotated[int, Path(le=2147483647)]
 Skip = Annotated[int, Query(ge=0, le=2147483647)]
 Limit = Annotated[int, Query(ge=1, le=100)]
@@ -142,3 +144,22 @@ def resumen_de_vencidos(sesion: Ses):
     return ResumenLeer(cuantos=len(vencidos), resumen=resumir(texto))
   except ErrorDelProveedorIA as error:
     raise HTTPException(error.codigo, str(error))
+
+# ----- mi extensión: préstamos y devoluciones -----
+@app.post("/prestamos", response_model=PrestamoLeer, status_code=201, dependencies=candado)
+def registrar_prestamo(datos: PrestamoCrear, sesion: Ses):
+  buscar(sesion, Usuario, datos.usuario_id, "el usuario", 400)
+  # Aparta la fila del libro: dos peticiones a la vez no pueden prestarlo dos veces
+  libro = buscar(sesion, Libro, datos.libro_id, "el libro", 400, with_for_update=True)
+  if any(prestamo.fecha_devolucion is None for prestamo in libro.prestamos):
+    raise HTTPException(409, f"«{libro.nombre}» ya está prestado")
+  entrega = date.today() + timedelta(days=DIAS_DE_PRESTAMO)
+  return guardar(sesion, Prestamo(fecha_entrega=entrega), datos)
+
+@app.post("/prestamos/{prestamo_id}/devolucion", response_model=PrestamoLeer, dependencies=candado)
+def registrar_devolucion(prestamo_id: Id, sesion: Ses):
+  prestamo = buscar(sesion, Prestamo, prestamo_id, "el préstamo", with_for_update=True)
+  if prestamo.fecha_devolucion is not None:
+    raise HTTPException(409, f"Ese préstamo ya se devolvió el {prestamo.fecha_devolucion}")
+  prestamo.fecha_devolucion = date.today()
+  return guardar(sesion, prestamo)

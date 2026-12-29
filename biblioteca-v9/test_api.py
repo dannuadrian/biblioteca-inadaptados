@@ -96,3 +96,17 @@ def test_si_el_proveedor_no_contesta_devuelve_504(permiso):
     r = cliente.post("/prestamos/resumen", headers=permiso)
   assert r.status_code == 504
   assert r.json()["detail"].startswith("El proveedor de IA tardó")
+
+# ----- mi extensión -----
+def test_un_libro_prestado_no_se_presta_hasta_que_vuelve(permiso, libro_libre):
+  datos = {"usuario_id": 1, "libro_id": libro_libre}
+  assert cliente.post("/prestamos", json=datos).status_code == 401
+  prestamo = cliente.post("/prestamos", json=datos, headers=permiso)
+  assert prestamo.status_code == 201
+  repetido = cliente.post("/prestamos", json=datos, headers=permiso)
+  assert repetido.status_code == 409
+  assert repetido.json()["detail"] == "«Libro de la suite» ya está prestado"
+  devolucion = f"/prestamos/{prestamo.json()['id']}/devolucion"
+  assert cliente.post(devolucion, headers=permiso).status_code == 200
+  assert cliente.post(devolucion, headers=permiso).status_code == 409
+  assert cliente.post("/prestamos", json=datos, headers=permiso).status_code == 201
