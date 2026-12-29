@@ -1,22 +1,34 @@
-from pydantic import BaseModel, Field, field_validator
+from typing import Annotated
+from pydantic import BaseModel, Field, StringConstraints
+
+Texto = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+Llave = Annotated[int, Field(ge=1, le=2147483647)]
 
 class LibroCrear(BaseModel):
-  nombre: str = Field(min_length=1, max_length=200)
-  autor_id: int = Field(ge=1, le=2147483647)
-  editorial_id: int = Field(ge=1, le=2147483647)
+  nombre: Texto
+  autor_id: Llave
+  editorial_id: Llave
 
-  @field_validator("nombre")
-  @classmethod
-  def no_solo_espacios(cls, valor):
-    if not valor.strip():
-      raise ValueError("El nombre del libro no puede ser solo espacios")
-    return valor
-
-class LibroLeer(BaseModel):
+class LibroLeer(LibroCrear):
   id: int
   nombre: str
-  autor_id: int
-  editorial_id: int
+
+class AutorCrear(BaseModel):
+  nombre: Texto
+
+class AutorLeer(AutorCrear):
+  id: int
+
+class UsuarioCrear(BaseModel):
+  nombre: Texto
+  edad: int = Field(ge=0, le=120)
+  direccion: Texto
+
+class UsuarioLeer(BaseModel):
+  id: int
+  nombre: str
+  edad: int
+  direccion: str
 
 class Token(BaseModel):
   access_token: str
