@@ -8,3 +8,4 @@ python-jose
 python-multipart
 pytest
 httpx2
+anthropic

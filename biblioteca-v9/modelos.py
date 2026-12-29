@@ -44,6 +44,12 @@ class Prestamo(Base):
   usuario: Mapped[Usuario] = relationship(back_populates="prestamos")
   libro: Mapped[Libro] = relationship(back_populates="prestamos")
 
+  def mostrar(self):
+    return (
+      f"{self.libro.nombre} - lo tiene {self.usuario.nombre}, "
+      f"debía volver el {self.fecha_entrega}"
+    )
+
 class Bibliotecario(Base):
   __tablename__ = "bibliotecarios"
   id: Mapped[int] = col(primary_key=True)

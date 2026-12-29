@@ -23,3 +23,9 @@ with Sesion() as sesion:
   ):
     sesion.add(fila)
     sesion.commit()
+
+  hace_un_mes = date.today() - timedelta(days=30)
+  sesion.add(Prestamo(usuario_id=2, libro_id=3, fecha_inicio=hace_un_mes,
+    fecha_entrega=hace_un_mes + timedelta(days=14)))
+  sesion.commit()
+  print("Bibliotecarios con acceso:", sesion.query(Bibliotecario).count())

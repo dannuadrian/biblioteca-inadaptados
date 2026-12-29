@@ -1,7 +1,10 @@
+from datetime import date, timedelta
+from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 from api import app
 from basedatos import Sesion
+from cliente_ia import ErrorDelProveedorIA
 from modelos import Libro, Prestamo
 from seguridad import calcular_huella, verificar_contrasena
 
@@ -66,3 +69,30 @@ def test_no_se_borra_un_autor_con_libros(permiso):
 def test_autor_repetido_devuelve_409(permiso):
   r = cliente.post("/autores", json={"nombre": "Juan Rulfo"}, headers=permiso)
   assert r.status_code == 409
+
+# ----- aperitivo de IA, con la llamada sustituida -----
+def test_el_resumen_cuenta_todos_los_vencidos(permiso, libro_libre):
+  with Sesion() as sesion:
+    for _ in range(5):
+      sesion.add(Prestamo(usuario_id=1, libro_id=libro_libre,
+        fecha_entrega=date.today() - timedelta(days=1)))
+    sesion.commit()
+    vencidos = sesion.query(Prestamo).filter(
+      Prestamo.fecha_devolucion.is_(None), Prestamo.fecha_entrega < date.today()).count()
+  with patch("api.resumir", return_value=RESUMEN_FALSO) as llamada_falsa:
+    r = cliente.post("/prestamos/resumen", headers=permiso)
+  assert (r.status_code, r.json()) == (200, {"cuantos": vencidos, "resumen": RESUMEN_FALSO})
+  llamada_falsa.assert_called_once()
+  assert len(llamada_falsa.call_args.args[0].splitlines()) == vencidos
+
+def test_el_resumen_sin_token_devuelve_401():
+  with patch("api.resumir", return_value=RESUMEN_FALSO) as llamada_falsa:
+    assert cliente.post("/prestamos/resumen").status_code == 401
+  llamada_falsa.assert_not_called()
+
+def test_si_el_proveedor_no_contesta_devuelve_504(permiso):
+  falla = ErrorDelProveedorIA("El proveedor de IA tardó más de 10.0 s en contestar.", 504)
+  with patch("api.resumir", side_effect=falla):
+    r = cliente.post("/prestamos/resumen", headers=permiso)
+  assert r.status_code == 504
+  assert r.json()["detail"].startswith("El proveedor de IA tardó")

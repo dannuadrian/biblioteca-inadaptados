@@ -30,6 +30,10 @@ class UsuarioLeer(BaseModel):
   edad: int
   direccion: str
 
+class ResumenLeer(BaseModel):
+  cuantos: int
+  resumen: str
+
 class Token(BaseModel):
   access_token: str
   token_type: str = "bearer"

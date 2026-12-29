@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from fastapi.security import OAuth2PasswordRequestForm
@@ -5,9 +6,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from basedatos import obtener_sesion
 from catalogo import Catalogo
-from esquemas import (AutorCrear, AutorLeer, LibroCrear, LibroLeer, Token, UsuarioCrear, UsuarioLeer)
+from cliente_ia import ErrorDelProveedorIA, resumir
+from esquemas import (AutorCrear, AutorLeer, LibroCrear, LibroLeer, ResumenLeer, Token, UsuarioCrear, UsuarioLeer)
 from excepciones import LibroNoEncontradoError
-from modelos import Autor, Bibliotecario, Editorial, Usuario
+from modelos import Autor, Bibliotecario, Editorial, Prestamo, Usuario
 from seguridad import bibliotecario_actual, crear_token, verificar_contrasena
 
 app = FastAPI(title="Biblioteca Inadaptados", version="9")
@@ -126,3 +128,17 @@ def actualizar_usuario(usuario_id: Id, datos: UsuarioCrear, sesion: Ses):
 def borrar_usuario(usuario_id: Id, sesion: Ses):
   usuario = buscar(sesion, Usuario, usuario_id, "el usuario")
   borrar(sesion, usuario, usuario.prestamos, "préstamos")
+
+# ----- aperitivo de IA -----
+@app.post("/prestamos/resumen", response_model=ResumenLeer, dependencies=candado)
+def resumen_de_vencidos(sesion: Ses):
+  vencidos = (sesion.query(Prestamo)
+    .filter(Prestamo.fecha_devolucion.is_(None), Prestamo.fecha_entrega < date.today())
+    .order_by(Prestamo.id).all())
+  if not vencidos:
+    raise HTTPException(404, "No hay préstamos vencidos que resumir")
+  texto = "\n".join(f"- {prestamo.mostrar()}" for prestamo in vencidos)
+  try:
+    return ResumenLeer(cuantos=len(vencidos), resumen=resumir(texto))
+  except ErrorDelProveedorIA as error:
+    raise HTTPException(error.codigo, str(error))
